@@ -1,26 +1,29 @@
 # 📸 takeout-pipeline
 
-A robust two-step Python pipeline for fixing metadata and organizing massive Google Photos Takeout exports into a clean, chronological directory structure.
+A robust, multi-account Python pipeline designed to fix metadata, merge batches, and organize massive Google Photos Takeout exports (engineered for 300GB+ libraries) into a clean, chronological directory structure.
 
 ---
 
 # 🚀 Usage
 
+The pipeline is split into 3 automated, non-destructive steps. Just configure the paths inside each script before running.
+
 ## Step 1 — Metadata & Origin Injection (`metadata_injector.py`)
 
-This script:
+Run this script for each of your extracted batch folders (e.g., your `12`, `123`, `1234` folders). It scans the folder, matches media with truncated JSON sidecars, fixes file attributes, and pre-sorts everything.
 
-- Matches media files with their JSON sidecars
-- Restores file timestamps
-- Updates internal JPEG EXIF metadata
-- Pre-sorts media into source folders based on origin
+**What it does:**
+
+- Restores Windows file timestamps.
+- Updates internal JPEG EXIF headers.
+- Intelligently pre-sorts media into `Year/Source_Folder` formats based on its original device/app context.
+- Automatically rescues hidden JSON files from the backup folder before scanning if the script is executed again.
 
 ### Configure
 
-Edit the path inside `metadata_injector.py`:
-
 ```python
-PHOTOS_PATH = r"C:\path\to\your\takeout\folder"
+# Inside metadata_injector.py
+PHOTOS_PATH = r"path/to/your/batch/Google Fotos"
 ```
 
 ### Run
@@ -29,114 +32,94 @@ PHOTOS_PATH = r"C:\path\to\your\takeout\folder"
 python metadata_injector.py
 ```
 
-> **Note**
->
-> The script includes **Auto-JSON Rescue**, which automatically restores previously hidden JSON sidecar files from the backup folder when re-running the pipeline.
-
 ---
 
-## Step 2 — Interactive Organization (`media_organizer.py`)
+## Step 2 — Batch Consolidation (`batch_consolidator.py`)
 
-This script:
+After processing every Takeout batch with Step 1, run the consolidator from your project root.
 
-- Processes the folders created in Step 1
-- Groups media by year
-- Lets you map source folders into organized destination categories through an interactive terminal menu
+**What it does:**
+
+- Scans every numeric batch folder (`12`, `123`, `1234`, etc.).
+- Collects the organized year folders.
+- Merges everything into a single `Unified_Library` directory.
+
+**Safe collision handling**
+
+If two different batches contain files with the same name in the same destination folder, the script automatically renames the incoming file using numeric suffixes (`_1`, `_2`, ...) to prevent overwriting.
 
 ### Configure
 
-Edit the same path inside `media_organizer.py`:
-
 ```python
-PHOTOS_PATH = r"C:\path\to\your\takeout\folder"
+# Inside batch_consolidator.py
+BASE_PATH = r"path/to/your/main/project/folder"
 ```
 
 ### Run
 
 ```bash
-python media_organizer.py
-```
-
-### Example
-
-```text
-📅 YEAR: 2025
-👉 Source found: 'Quick Share'
-
-   [1] Camera
-   [2] Pictures
-   [3] Edited
-   [4] Downloads
-   [5] WhatsApp
-
-Select target folder index: 2
+python batch_consolidator.py
 ```
 
 ---
 
-# 📁 Final Output
+## Step 3 — Final Cleanup (`pipeline_cleanup.py`)
+
+Run this script after the consolidation is complete.
+
+**What it does:**
+
+- Collects every remaining `.json` sidecar file into a single `Unified_JSON_Backup` folder.
+- Removes the now-empty batch folders.
+- Cleans the workspace while preserving all media.
+
+**Safety shield**
+
+Directories containing any non-JSON files are automatically skipped, ensuring no media is ever deleted.
+
+### Configure
+
+```python
+# Inside pipeline_cleanup.py
+BASE_PATH = r"path/to/your/main/project/folder"
+```
+
+### Run
+
+```bash
+python pipeline_cleanup.py
+```
+
+---
+
+# 📁 Final Output Structure
+
+After the pipeline completes, your Google Photos Takeout folders become a single organized archive:
 
 ```text
-Takeout/
-├── 2025/
-│   ├── Camera/
-│   └── Pictures/        ← Mapped from "Quick Share"
-├── 2026/
-│   └── Camera/
+google fotos unificador/
+├── Unified_Library/
+│   ├── 2011/
+│   │   └── Pictures/
+│   ├── 2021/
+│   │   ├── Camera/
+│   │   ├── Instagram/
+│   │   └── WhatsApp Images/
+│   └── 2026/
+│       └── Camera/
+├── Unified_JSON_Backup/
 └── ...
 ```
 
-> **Note**
->
-> Empty source directories are automatically removed after all files have been moved.
-
 ---
 
-# 🧠 Features & Edge Cases
+# 🧠 Features
 
-### ✅ Truncated Filename Matching
-
-Correctly pairs media with JSON sidecars even when Google truncates filenames, such as:
-
-```text
-photo.jpg
-photo.jpg.supplemental-metadata.json
-```
-
----
-
-### ✅ Dynamic Source Detection
-
-When folder metadata is unavailable, the script intelligently determines the media origin by inspecting:
-
-- `appSource.packageName`
-- Filename patterns (`IMG_*`, `Screenshot-*`, numeric filenames, etc.)
-
-This allows files to be categorized into folders such as:
-
-- Camera
-- Downloads
-- WhatsApp
-- Pictures
-
-instead of being left uncategorized.
-
----
-
-### ✅ EXIF Recovery & Protection
-
-- Normalizes JPEG EXIF timestamps
-- Gracefully skips files with corrupted or stripped EXIF data
-- Continues processing without interruption
-
----
-
-### ✅ Safe Collision Handling
-
-Prevents accidental overwrites by safely handling duplicate filenames during file moves.
-
----
-
-# 🎯 Result
-
-After both steps, your Google Photos Takeout becomes a clean, chronological archive organized by year and source, with restored metadata and preserved timestamps.
+- **Truncated Filename Matching** — Matches media files with JSON sidecars even when Google truncates filenames (including `.supplemental-metadata.json` files).
+- **Dynamic Source Detection** — Uses original folder names, `appSource.packageName`, and filename patterns (`IMG_*`, `Screenshot-*`, WhatsApp exports, social media layouts, etc.) to automatically classify media into folders such as `Camera`, `Downloads`, `Pictures`, `Instagram`, or `WhatsApp Images`.
+- **EXIF Recovery & Protection** — Restores internal JPEG timestamps whenever possible while safely skipping media formats that don't support EXIF without interrupting execution.
+- **Windows Timestamp Restoration** — Updates file creation and modification dates using the metadata contained in Google Takeout JSON sidecars.
+- **Automatic JSON Rescue** — Restores previously archived JSON files before rescanning, making the pipeline safely re-runnable.
+- **Collision-Proof Consolidation** — Prevents overwriting by automatically renaming duplicate filenames during batch merging.
+- **Non-Destructive Workflow** — Original media is never overwritten or deleted during processing.
+- **Large Library Ready** — Designed for very large Google Photos libraries (300 GB+), including multiple Takeout exports from different Google accounts.

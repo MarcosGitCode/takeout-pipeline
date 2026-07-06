@@ -6,6 +6,7 @@ import piexif
 import win32file
 import win32con
 import pywintypes
+import re
 
 # Set the path to your extracted Google Takeout folder here
 PHOTOS_PATH = r"path/to/your/takeout/folder"
@@ -14,7 +15,6 @@ json_folder = os.path.join(PHOTOS_PATH, "JSON_Files")
 os.makedirs(json_folder, exist_ok=True)
 
 # --- AUTO-RESCUE JSON FILES ---
-# Pulls JSON files back from the backup folder before processing
 if os.path.exists(json_folder):
     for f in os.listdir(json_folder):
         if f.endswith(".json"):
@@ -25,7 +25,6 @@ if os.path.exists(json_folder):
 # -----------------------------
 
 def change_windows_timestamps(file_path, timestamp):
-    """Changes creation, modification, and access dates in Windows."""
     try:
         target_date = datetime.datetime.fromtimestamp(int(timestamp))
         win_file_time = pywintypes.Time(target_date)
@@ -40,14 +39,12 @@ def change_windows_timestamps(file_path, timestamp):
         pass
 
 def safe_move_json(source, target_folder):
-    """Moves the JSON file safely, avoiding overwriting crashes."""
     try:
         shutil.move(source, os.path.join(target_folder, os.path.basename(source)))
     except Exception:
         pass
 
 def discover_source_folder(data, filename):
-    """Attempts to find the original mobile folder or app source."""
     folder = data.get("googlePhotosOrigin", {}).get("mobileUpload", {}).get("deviceFolder", {}).get("localFolderName")
     if folder:
         return folder
@@ -73,7 +70,6 @@ def discover_source_folder(data, filename):
     return "Others"
 
 def find_matching_media(root_path, json_file, original_name):
-    """Finds the correct media file even with truncated names or suffixes."""
     base_name = json_file.split(".supplemental")[0].replace(".json", "")
     
     for name in [base_name, original_name]:
@@ -90,10 +86,22 @@ def find_matching_media(root_path, json_file, original_name):
             return os.path.join(root_path, item)
     return None
 
-# Main processing loop
+def discover_year_from_subfolder(root_path, base_path):
+    relative_path = os.path.relpath(root_path, base_path)
+    first_subfolder = relative_path.split(os.sep)[0]
+    
+    if first_subfolder in [".", "", "JSON_Files"]:
+        return "Unsorted"
+        
+    match = re.search(r'\b\d{4}\b', first_subfolder)
+    return match.group(0) if match else first_subfolder
+
+# Main Loop
 for root, _, files in os.walk(PHOTOS_PATH):
     if "JSON_Files" in root:
         continue
+        
+    current_year = discover_year_from_subfolder(root, PHOTOS_PATH)
         
     for file in files:
         if not file.endswith(".json"):
@@ -120,7 +128,6 @@ for root, _, files in os.walk(PHOTOS_PATH):
                 dt = datetime.datetime.fromtimestamp(int(timestamp))
                 formatted_date = dt.strftime('%Y:%m:%d %H:%M:%S')
                 
-                # Update internal EXIF for JPGs
                 if final_name.lower().endswith(('.jpg', '.jpeg')):
                     try:
                         exif_dict = piexif.load(media_path)
@@ -131,17 +138,15 @@ for root, _, files in os.walk(PHOTOS_PATH):
                     except Exception:
                         pass
                 
-                # Change filesystem timestamps
                 change_windows_timestamps(media_path, timestamp)
                 
-                # Organize into subfolders
-                target_destination = os.path.join(PHOTOS_PATH, source_folder) if source_folder else PHOTOS_PATH
+                target_destination = os.path.join(PHOTOS_PATH, current_year, source_folder)
                 os.makedirs(target_destination, exist_ok=True)
                     
                 new_media_path = os.path.join(target_destination, final_name)
                 if media_path != new_media_path:
                     shutil.move(media_path, new_media_path)
-                    print(f"Success: {final_name} -> Moved to '{os.path.basename(target_destination)}'")
+                    print(f"Success: {final_name} -> Moved to '{current_year}/{source_folder}'")
                 else:
                     print(f"Success: {final_name} -> Updated")
             
@@ -150,3 +155,13 @@ for root, _, files in os.walk(PHOTOS_PATH):
         except Exception as e:
             print(f"Error processing {file}: {e}")
             safe_move_json(json_path, json_folder)
+
+for root, dirs, _ in os.walk(PHOTOS_PATH, topdown=False):
+    for d in dirs:
+        dir_to_check = os.path.join(root, d)
+        if d != "JSON_Files" and not re.match(r'^\d{4}$', d) and d not in ["Camera", "WhatsApp", "Instagram", "Screenshots", "Downloads", "Others"]:
+            if os.path.exists(dir_to_check) and not os.listdir(dir_to_check):
+                try:
+                    os.rmdir(dir_to_check)
+                except Exception:
+                    pass
